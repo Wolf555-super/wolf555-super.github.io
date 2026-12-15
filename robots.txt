@@ -1,0 +1,7 @@
+User-agent: Yandex
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+Sitemap: https://wolf555-super.github.io/sitemap.xml
