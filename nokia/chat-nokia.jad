@@ -1,8 +1,8 @@
 MIDlet-1: HomeChat, icon.png, chat.HomeChat
 MIDlet-Name: HomeChat
 MIDlet-Vendor: Home
-MIDlet-Version: 2.22.0
+MIDlet-Version: 2.23.0
 MIDlet-Jar-URL: chat-nokia.jar
-MIDlet-Jar-Size: 48539
+MIDlet-Jar-Size: 48542
 MicroEdition-Configuration: CLDC-1.1
 MicroEdition-Profile: MIDP-2.0

@@ -67,10 +67,13 @@
     for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 9973;
     return PALETTE[h % PALETTE.length];
   }
+  function absUrl(u) {
+    return (u && u.charAt(0) === "/" && BASE) ? BASE + u : u;
+  }
   function avatarHtml(name, cls, ava) {
     if (ava) {
       return '<div class="ava ' + (cls || "") + '" style="background-image:url(\'' +
-        esc(ava) + '\');background-size:cover;background-position:center"></div>';
+        esc(absUrl(ava)) + '\');background-size:cover;background-position:center"></div>';
     }
     return '<div class="ava ' + (cls || "") + '" style="background:' +
       colorOf(name) + '">' + esc(initials(name)) + "</div>";
@@ -80,7 +83,7 @@
     if (ava) {
       el.textContent = "";
       el.style.background = "";
-      el.style.backgroundImage = "url('" + ava + "')";
+      el.style.backgroundImage = "url('" + absUrl(ava) + "')";
       el.style.backgroundSize = "cover";
       el.style.backgroundPosition = "center";
     } else {
@@ -265,14 +268,50 @@
     if (el) el.textContent = notifStateText();
   }
 
+  function urlBase64ToUint8Array(base64String) {
+    var padding = "=".repeat((4 - base64String.length % 4) % 4);
+    var base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    var raw = atob(base64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function initPush() {
+    try {
+      if (!me || !me.uid) return Promise.resolve(null);
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.resolve(null);
+      if (!("Notification" in window) || Notification.permission !== "granted") return Promise.resolve(null);
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return req("GET", "/api/push/key").then(function (r) {
+          if (!r || !r.ok || !r.key) return null;
+          return reg.pushManager.getSubscription().then(function (sub) {
+            if (sub) return sub;
+            return reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(r.key)
+            });
+          });
+        }).then(function (sub) {
+          if (!sub) return null;
+          return req("POST", "/api/push/subscribe",
+                     { uid: me.uid, sub: JSON.parse(JSON.stringify(sub)) });
+        });
+      }).catch(function () { return null; });
+    } catch (e) {
+      return Promise.resolve(null);
+    }
+  }
+
   function askNotify() {
     try {
       if (!("Notification" in window)) { refreshNotifUi(); return; }
       if (Notification.permission === "default") {
-        var p = Notification.requestPermission(function () { refreshNotifUi(); });
-        if (p && p.then) p.then(function () { refreshNotifUi(); }).catch(function () {});
+        var p = Notification.requestPermission(function () { refreshNotifUi(); initPush(); });
+        if (p && p.then) p.then(function () { refreshNotifUi(); initPush(); }).catch(function () {});
       } else {
         refreshNotifUi();
+        if (Notification.permission === "granted") initPush();
       }
     } catch (e) {}
   }
@@ -294,8 +333,8 @@
       var body = c.last ? ((c.last.from || "") + ": " + (c.last.text || "")).slice(0, 140) : "Новое сообщение";
       try { if (navigator.vibrate) navigator.vibrate([180, 80, 180]); } catch (e2) {}
       if (!("Notification" in window) || Notification.permission !== "granted") return;
-      var opts = { body: body, tag: "hc-" + c.id, icon: "/icon-192.png",
-                   badge: "/icon-192.png", vibrate: [180, 80, 180] };
+      var opts = { body: body, tag: "hc-" + c.id, icon: "/homechat/icon-192.png",
+                   badge: "/homechat/icon-192.png", vibrate: [180, 80, 180] };
       if (navigator.serviceWorker && navigator.serviceWorker.ready) {
         navigator.serviceWorker.ready.then(function (reg) {
           if (reg && reg.showNotification) reg.showNotification(title, opts);
@@ -1809,7 +1848,7 @@
       el.className = "st";
       var cls = seen[s.id] ? "ring seen" : "ring";
       el.innerHTML = '<div class="' + cls + '"><div class="thumb" style="background-image:url(' +
-        "'" + s.url + "'" + ')"></div></div>' +
+        "'" + absUrl(s.url) + "'" + ')"></div></div>' +
         '<div class="nm">' + esc(s.mine ? "Вы" : s.name) + "</div>";
       el.onclick = function () {
         seen[s.id] = 1;
@@ -1988,7 +2027,7 @@
     $("stName").textContent = s.name;
     var hoursLeft = Math.max(0, Math.round((s.left || 0) / 3600));
     $("stTime").textContent = day(s.ts) + " · исчезнет через " + hoursLeft + " ч";
-    $("stShowImg").src = s.url;
+    $("stShowImg").src = absUrl(s.url);
     $("stCapText").textContent = s.caption || "";
     $("stDel").style.display = s.mine ? "flex" : "none";
     $("stLike").textContent = "❤ " + (s.likes || 0);
@@ -2043,7 +2082,14 @@
   $("notifTest").onclick = function () {
     try {
       if ("Notification" in window && Notification.permission === "granted") {
-        notifyMsg({ id: "test", title: "HomeChat", last: { from: "Проверка", text: "Уведомления работают" } });
+        var localTest = function () {
+          notifyMsg({ id: "test", title: "HomeChat", last: { from: "Проверка", text: "Уведомления работают" } });
+        };
+        initPush().then(function () {
+          return req("POST", "/api/push/test", { uid: me.uid });
+        }).then(function (r) {
+          if (!r || !r.sent) localTest();
+        }).catch(localTest);
       } else if ("Notification" in window && Notification.permission === "denied") {
         alert("Уведомления запрещены в настройках браузера для этого сайта");
       } else {
@@ -2171,7 +2217,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/sw.js?v=7").catch(function () {});
+      navigator.serviceWorker.register("sw.js?v=8").catch(function () {});
     });
     navigator.serviceWorker.addEventListener("message", function (ev) {
       var d = ev.data || {};
