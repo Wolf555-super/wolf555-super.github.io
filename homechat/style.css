@@ -312,3 +312,5 @@
       border-radius:12px;padding:9px 12px;font:inherit;font-size:15px}
   body.light #frSearch{background:#fbf9f6;color:#111b21}
   .fr .adm{flex:0 0 auto}
+  #botBar #botBridge{flex:0 0 auto;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:inherit;font-size:12px;white-space:nowrap}
+  #botBar #botBridge[data-on="1"]{background:var(--accent);color:#08120a;border-color:var(--accent)}

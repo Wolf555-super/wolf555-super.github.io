@@ -90,7 +90,7 @@
   </div>
   <div id="log"></div>
   <div id="replyBar"><span id="replyText"></span><button class="icobtn" id="replyCancel">✕</button></div>
-  <div id="botBar"><label class="botf"><span>Модель</span><select id="botModel"></select></label><label class="botf"><span>Сила</span><select id="botEffort"></select></label><label class="botf"><span>Чат</span><select id="botChat"></select></label></div>
+  <div id="botBar"><label class="botf"><span>Модель</span><select id="botModel"></select></label><label class="botf"><span>Сила</span><select id="botEffort"></select></label><label class="botf"><span>Чат</span><select id="botChat"></select></label><button id="botBridge" type="button" title="Связать чат с MultiTool на компьютере">Связь</button></div>
   <div id="composer">
     <button id="attachBtn" type="button" aria-label="Прикрепить">+</button>
     <button id="emojiBtn" type="button" aria-label="Смайлики">☺</button>
@@ -149,6 +149,15 @@
         <button id="thNight">Ночная</button>
         <button id="thDay">Дневная</button>
       </div>
+    </div>
+    <div class="card" style="max-width:none;margin-bottom:12px">
+      <label>Уведомления</label>
+      <div class="hint" id="notifState">—</div>
+      <div class="row" style="margin-top:8px">
+        <button id="notifOn" type="button">Включить уведомления</button>
+        <button id="notifTest" type="button">Проверить</button>
+      </div>
+      <div class="hint">Android: откройте сайт в Chrome и разрешите уведомления (можно установить приложение). iPhone: добавьте сайт на экран «Домой» (Поделиться → «На экран «Домой»»), откройте с иконки и нажмите «Включить уведомления» (iOS 16.4+). Nokia: приложение вибрирует и подсвечивает экран при новом сообщении, пока оно запущено.</div>
     </div>
     <div class="card" style="max-width:none;margin-bottom:12px">
       <label for="setSrv">Сервер</label>

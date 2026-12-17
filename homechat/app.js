@@ -4,7 +4,7 @@
 
   var BASE = "";
   if (location.protocol === "file:") BASE = localStorage.getItem("hc.base") || "";
-  else if (/\.github\.io$/i.test(location.hostname)) BASE = "https://e90ed635e539696c-90-154-71-207.serveousercontent.com";
+  else if (/\.github\.io$/i.test(location.hostname)) BASE = "https://homechat-lev.loca.lt";
   function api(p) { return BASE + p; }
 
   var store = {
@@ -249,22 +249,53 @@
     }).catch(function () {});
   }
 
+  function notifStateText() {
+    try {
+      if (!("Notification" in window)) {
+        return "Этот браузер не умеет уведомления. На iPhone добавьте сайт на экран «Домой» (iOS 16.4+) и откройте его оттуда.";
+      }
+      if (Notification.permission === "granted") return "Уведомления включены ✓";
+      if (Notification.permission === "denied") return "Уведомления запрещены — разрешите их в настройках браузера для этого сайта.";
+      return "Уведомления не включены — нажмите «Включить уведомления».";
+    } catch (e) { return ""; }
+  }
+
+  function refreshNotifUi() {
+    var el = $("notifState");
+    if (el) el.textContent = notifStateText();
+  }
+
   function askNotify() {
     try {
-      if (!("Notification" in window)) return;
+      if (!("Notification" in window)) { refreshNotifUi(); return; }
       if (Notification.permission === "default") {
-        Notification.requestPermission().catch(function () {});
+        var p = Notification.requestPermission(function () { refreshNotifUi(); });
+        if (p && p.then) p.then(function () { refreshNotifUi(); }).catch(function () {});
+      } else {
+        refreshNotifUi();
+      }
+    } catch (e) {}
+  }
+
+  function updateBadge() {
+    try {
+      var n = 0;
+      (state.chats || []).forEach(function (c) { n += c.unread || 0; });
+      if (navigator.setAppBadge) {
+        if (n > 0) navigator.setAppBadge(n).catch(function () {});
+        else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
       }
     } catch (e) {}
   }
 
   function notifyMsg(c) {
     try {
-      if (!("Notification" in window) || Notification.permission !== "granted") return;
       var title = c.title || "HomeChat";
       var body = c.last ? ((c.last.from || "") + ": " + (c.last.text || "")).slice(0, 140) : "Новое сообщение";
+      try { if (navigator.vibrate) navigator.vibrate([180, 80, 180]); } catch (e2) {}
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
       var opts = { body: body, tag: "hc-" + c.id, icon: "/icon-192.png",
-                   badge: "/icon-192.png" };
+                   badge: "/icon-192.png", vibrate: [180, 80, 180] };
       if (navigator.serviceWorker && navigator.serviceWorker.ready) {
         navigator.serviceWorker.ready.then(function (reg) {
           if (reg && reg.showNotification) reg.showNotification(title, opts);
@@ -350,6 +381,7 @@
         state.chats = r.chats || [];
         state.ver = ver;
         renderList();
+        updateBadge();
         if (state.chat) {
           var upd = null;
           state.chats.forEach(function (x) { if (x.id === state.chat.id) upd = x; });
@@ -584,8 +616,27 @@
         esel.appendChild(o2);
       });
       esel.value = r.effort || "medium";
+      var bb = $("botBridge");
+      if (bb) {
+        bb.dataset.on = r.bridge ? "1" : "";
+        bb.textContent = r.bridge ? "Связь вкл" : "Связать с ПК";
+      }
     }).catch(function () {});
   }
+
+  $("botBridge").onclick = function () {
+    if (!state.chat || !state.chat.bot) return;
+    var on = this.dataset.on !== "1";
+    req("POST", "/api/bot/bridge", { uid: me.uid, chat: state.chat.id, on: on }).then(function (r) {
+      if (!r || !r.ok) {
+        alert(r && r.err === "no multitool chat" ? "Нет чатов MultiTool на компьютере" : "Не удалось");
+        return;
+      }
+      var bb = $("botBridge");
+      bb.dataset.on = r.bridge ? "1" : "";
+      bb.textContent = r.bridge ? "Связь вкл" : "Связать с ПК";
+    }).catch(function () {});
+  };
 
   // ---------------------------------------------------------- чат
   function openChat(c) {
@@ -1984,9 +2035,23 @@
       $("setInfo").textContent = "HomeChat " + (r.version || "2.17.9") +
         " · пользователей: " + r.users + " · чатов: " + r.chats;
     }).catch(function () {});
+    refreshNotifUi();
     show("v-settings", true);
   }
   $("btnSettings").onclick = openSettings;
+  $("notifOn").onclick = function () { askNotify(); refreshNotifUi(); };
+  $("notifTest").onclick = function () {
+    try {
+      if ("Notification" in window && Notification.permission === "granted") {
+        notifyMsg({ id: "test", title: "HomeChat", last: { from: "Проверка", text: "Уведомления работают" } });
+      } else if ("Notification" in window && Notification.permission === "denied") {
+        alert("Уведомления запрещены в настройках браузера для этого сайта");
+      } else {
+        askNotify();
+        alert("Сначала нажмите «Включить уведомления» и разрешите их");
+      }
+    } catch (e) {}
+  };
   $("setShowBot").onclick = function () {
     req("POST", "/api/bot/show", { uid: me.uid }).then(function () {
       state.botHidden = false;
@@ -2091,6 +2156,7 @@
       localStorage.removeItem("hc.base");
       localStorage.removeItem("hc.seenStatuses");
       localStorage.removeItem("hc.servers");
+      if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
     } catch (e) {}
     location.reload();
   };
