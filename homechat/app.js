@@ -1528,7 +1528,7 @@
           esc(m.name) + '">Имя</button>';
       }
       html += '<div class="fr" style="border:0;padding:8px 0">' +
-        avatarHtml(m.name, "sm") +
+        avatarHtml(m.name, "sm", m.ava) +
         '<div class="body"><div class="nm">' + esc(m.name) +
         (m.uid === me.uid ? " <span style='color:var(--muted)'>(вы)</span>" : "") +
         (admin ? " <span class='cd'>· админ</span>" : "") +
