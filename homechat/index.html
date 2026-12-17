@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script>
+(function () {
+  try {
+    var h = location.hostname;
+    var local = h === "localhost" || h === "127.0.0.1" || h === "[::1]" ||
+      /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+    var ua = navigator.userAgent || "";
+    var operaMini = /Opera Mini|OPiOS/.test(ua);
+    if (location.protocol === "http:" && !local && !operaMini) {
+      location.replace("https://" + location.host + location.pathname + location.search + location.hash);
+    }
+  } catch (e) {}
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HomeChat">
+<meta name="theme-color" content="#10241f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="icon-64.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<title>HomeChat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="netBar">Нет связи с сервером — переподключаемся…</div>
+
+<!-- Регистрация -->
+<div class="view on first" id="v-start">
+  <div class="head"><span class="dot" id="dot0"></span><h1>HomeChat</h1></div>
+  <div style="padding:18px">
+    <div class="card" style="max-width:none">
+      <h2>Вход по коду</h2>
+      <input id="regCode" placeholder="4821" inputmode="numeric">
+      <div class="row"><button class="go" id="regLogin">Войти</button></div>
+      <div class="hint" id="regErr2" style="color:var(--bad)"></div>
+      <div class="hint">Уже регистрировались? Введите свой код — аккаунт и чаты вернутся, новый создавать не нужно. Код виден в настройках (⚙) на устройстве, где вы уже вошли.</div>
+    </div>
+    <div class="card" style="max-width:none;margin-top:14px">
+      <h2>Новый аккаунт</h2>
+      <input id="regName" placeholder="iPhone 11" autocapitalize="words">
+      <div class="row"><button class="go" id="regGo">Создать</button></div>
+      <div class="hint" id="regErr" style="color:var(--bad)"></div>
+      <div class="hint">Нажимайте, только если аккаунта ещё нет.</div>
+      <div class="hint">Ссылка для друзей: <b id="regLinkHint"></b></div>
+    </div>
+    <div id="srvbar2" style="display:none;margin-top:14px">
+      <div class="card" style="max-width:none">
+        <label for="srv2">Адрес сервера</label>
+        <input id="srv2" placeholder="192.168.31.36:8080" autocapitalize="off" autocorrect="off">
+        <div class="row"><button class="go" id="srv2Go">Сохранить</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Список чатов -->
+<div class="view" id="v-list">
+  <div class="head">
+    <div class="ava sm" id="meAva">?</div>
+    <h1>Чаты<div class="sub" id="myCode"></div></h1>
+    <button class="icobtn" id="btnFriends" title="Друзья">☺</button>
+    <button class="icobtn" id="btnNew" title="Новый чат">+</button>
+    <button class="icobtn" id="btnRefreshList" title="Обновить">↻</button>
+    <button class="icobtn" id="btnSettings" title="Настройки">⚙</button>
+  </div>
+  <div id="searchWrap">
+    <input id="chatSearch" placeholder="Поиск чатов по названию" autocapitalize="off" autocomplete="off">
+    <div id="searchHint">MultiTool — код 0000</div>
+  </div>
+  <div id="statusRow"></div>
+  <div id="list"></div>
+</div>
+
+<!-- Чат -->
+<div class="view" id="v-chat">
+  <div class="head">
+    <button class="icobtn" id="btnBack">‹</button>
+    <div class="ava sm" id="chatAva">?</div>
+    <h1 id="chatTitle">Чат<div class="sub" id="chatSub"></div></h1>
+    <button class="icobtn" id="btnRefreshChat" title="Обновить">↻</button>
+    <button class="icobtn" id="btnChatMenu">⋯</button>
+  </div>
+  <div id="log"></div>
+  <div id="replyBar"><span id="replyText"></span><button class="icobtn" id="replyCancel">✕</button></div>
+  <div id="botBar"><label class="botf"><span>Модель</span><select id="botModel"></select></label><label class="botf"><span>Сила</span><select id="botEffort"></select></label><label class="botf"><span>Чат</span><select id="botChat"></select></label></div>
+  <div id="composer">
+    <button id="attachBtn" type="button" aria-label="Прикрепить">+</button>
+    <button id="emojiBtn" type="button" aria-label="Смайлики">☺</button>
+    <textarea id="txt" placeholder="Сообщение" rows="1"></textarea>
+    <button id="send">↑</button>
+  </div>
+  <div id="emojiPanel"><div id="emojiGrid"></div></div>
+</div>
+
+<!-- Друзья -->
+<div class="view" id="v-friends">
+  <div class="head">
+    <button class="icobtn" id="btnBackF">‹</button>
+    <h1>Друзья<div class="sub" id="myCode2"></div></h1>
+  </div>
+  <div style="padding:12px">
+    <div class="card" style="max-width:none">
+      <label for="frCode">Добавить по коду</label>
+      <input id="frCode" placeholder="4821" inputmode="numeric">
+      <div class="row"><button class="go" id="frAdd">Добавить</button></div>
+      <div class="hint" id="frErr" style="color:var(--bad)"></div>
+    </div>
+  </div>
+  <div id="frSearchWrap">
+    <input id="frSearch" placeholder="Поиск друзей по имени или коду" autocapitalize="off" autocomplete="off">
+  </div>
+  <div id="frList"></div>
+</div>
+
+<!-- Настройки -->
+<div class="view" id="v-settings">
+  <div class="head">
+    <button class="icobtn" id="setBack">‹</button>
+    <h1>Настройки</h1>
+  </div>
+  <div style="padding:14px;overflow-y:auto;flex:1;min-height:0">
+    <div class="card" style="max-width:none;margin-bottom:12px">
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="ava lg" id="setAva">?</div>
+        <div style="flex:1">
+          <label for="setName" style="margin-top:0">Имя</label>
+          <input id="setName" placeholder="iPhone 11">
+        </div>
+      </div>
+      <div class="row"><button class="go" id="setSave">Сохранить</button></div>
+      <div class="row" style="margin-top:8px">
+        <button id="setAvaPick" type="button">Сменить картинку</button>
+        <button id="setAvaDel" type="button">Убрать</button>
+      </div>
+      <input type="file" id="fileAva" accept="image/*" style="display:none">
+      <div class="hint">Мой код: <span class="code" id="setCode">—</span></div>
+    </div>
+    <div class="card" style="max-width:none;margin-bottom:12px">
+      <label>Тема</label>
+      <div class="row" style="margin-top:8px">
+        <button id="thNight">Ночная</button>
+        <button id="thDay">Дневная</button>
+      </div>
+    </div>
+    <div class="card" style="max-width:none;margin-bottom:12px">
+      <label for="setSrv">Сервер</label>
+      <input id="setSrv" placeholder="192.168.31.36:8080" autocapitalize="off" autocorrect="off">
+      <div class="row"><button id="setSrvSave">Применить</button></div>
+    </div>
+    <div class="card" style="max-width:none">
+      <div class="hint" id="setInfo"></div>
+      <div class="hint">Ссылка для друзей: <b id="setRegLink"></b></div>
+      <div id="setBotWrap" style="display:none">
+        <div class="row"><button id="setShowBot" type="button">Показать MultiTool</button></div>
+      </div>
+      <div id="setPubWrap" style="margin-top:8px">
+        <label for="setPub">Публичный адрес (для ссылки друзьям)</label>
+        <input id="setPub" placeholder="https://ваш-туннель" autocapitalize="off" autocorrect="off">
+        <div class="row"><button id="setPubSave" type="button">Сохранить адрес</button></div>
+      </div>
+      <div class="row"><button id="setReset" style="color:var(--bad)">Выйти</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Прикрепить -->
+<div class="sheet" id="attachSheet">
+  <div class="who">Прикрепить</div>
+  <button id="atPhoto">Фото</button>
+  <button id="atVideo">Видео</button>
+  <button id="atPoll">Опрос</button>
+  <button id="atFile">Файл</button>
+  <button id="atClose">Отмена</button>
+</div>
+<input type="file" id="filePhoto" accept="image/*" style="display:none">
+<input type="file" id="fileVideo" accept="video/*" style="display:none">
+<input type="file" id="fileAny" style="display:none">
+
+<!-- Меню чата -->
+<div class="sheet" id="chatMenu">
+  <div class="who" id="cmWho"></div>
+  <button id="cmNames">Имена в чате</button>
+  <button id="cmMode">Писать могут: все</button>
+  <button id="cmRename">Переименовать чат</button>
+  <button id="cmMembers">Участники</button>
+  <button id="cmInvite">Пригласить по коду</button>
+  <button id="cmMtChats">Чаты MultiTool</button>
+  <button id="cmBg">Фон чата</button>
+  <button id="cmDelete" class="danger">Удалить чат</button>
+  <button id="cmClose">Закрыть</button>
+</div>
+
+<!-- Имена в личном чате -->
+<div class="modal" id="mNames">
+  <div class="card">
+    <h2>Имена в личном чате</h2>
+    <label for="nmMe">Ваше имя</label>
+    <input id="nmMe" placeholder="Ваше имя" maxlength="40">
+    <label for="nmPeer">Имя собеседника</label>
+    <input id="nmPeer" placeholder="Имя собеседника" maxlength="40">
+    <div class="hint">Ваше имя меняется в профиле и во всех чатах. Имя собеседника видно только вам в этом чате; пустое поле вернёт его настоящее имя.</div>
+    <div class="row"><button id="nmCancel">Отмена</button><button class="go" id="nmGo">Сохранить</button></div>
+    <div class="hint" id="nmErr"></div>
+  </div>
+</div>
+
+<!-- Переименовать чат -->
+<div class="modal" id="mChatTitle">
+  <div class="card">
+    <h2>Переименовать чат</h2>
+    <label for="ctTitle">Название</label>
+    <input id="ctTitle" maxlength="40" placeholder="Семья">
+    <div class="row"><button id="ctCancel">Отмена</button><button class="go" id="ctGo">Сохранить</button></div>
+    <div class="hint" id="ctErr"></div>
+  </div>
+</div>
+
+<!-- Имя участника (админ) -->
+<div class="modal" id="mMemberName">
+  <div class="card">
+    <h2>Имя участника</h2>
+    <label for="mnName">Новое имя</label>
+    <input id="mnName" maxlength="40" placeholder="Имя">
+    <div class="row"><button id="mnCancel">Отмена</button><button class="go" id="mnGo">Сохранить</button></div>
+    <div class="hint" id="mnErr"></div>
+  </div>
+</div>
+
+<!-- Фон чата -->
+<div class="sheet" id="bgSheet">
+  <div class="who">Фон этого чата</div>
+  <button data-bg="emerald">Изумруд</button>
+  <button data-bg="night">Ночь</button>
+  <button data-bg="plain">Без узора</button>
+  <button data-bg="sand">Песок</button>
+  <button id="bgClose">Отмена</button>
+</div>
+
+<!-- Опрос -->
+<div class="modal" id="mPoll">
+  <div class="card">
+    <h2>Новый опрос</h2>
+    <label for="pollQ">Вопрос</label>
+    <input id="pollQ" placeholder="Куда идём в субботу?">
+    <label for="pollOpts">Варианты — по одному в строке</label>
+    <textarea id="pollOpts" rows="4" placeholder="В кино&#10;Домой"></textarea>
+    <div class="row"><button id="pollCancel">Отмена</button><button class="go" id="pollGo">Создать</button></div>
+    <div class="hint" id="pollErr"></div>
+  </div>
+</div>
+
+<!-- Меню сообщения -->
+<div class="sheet" id="sheet">
+  <div class="who" id="sheetWho"></div>
+  <div class="reactrow" id="reactRow">
+    <button data-r="👍">👍</button><button data-r="❤️">❤️</button>
+    <button data-r="😂">😂</button><button data-r="😮">😮</button>
+    <button data-r="😢">😢</button><button data-r="🔥">🔥</button>
+  </div>
+  <button id="actReply">Ответить</button>
+  <button id="actCopy">Копировать</button>
+  <button id="actFwd">Переслать</button>
+  <button id="actDelMe" class="danger">Удалить у себя</button>
+  <button id="actDelAll" class="danger">Удалить у всех</button>
+  <button id="actClose">Отмена</button>
+</div>
+
+<!-- Выбор чата для пересылки -->
+<div class="sheet" id="fwdSheet">
+  <div class="who">Переслать в…</div>
+  <div id="fwdList" style="max-height:50vh;overflow-y:auto"></div>
+  <button id="fwdClose">Отмена</button>
+</div>
+
+<!-- Новый чат -->
+<div class="modal" id="mNew">
+  <div class="card">
+    <h2>Новый чат</h2>
+    <label for="newTitle">Название</label>
+    <input id="newTitle" placeholder="Семья">
+    <div id="newCodesWrap">
+      <label for="newCodes">Коды друзей</label>
+      <input id="newCodes" placeholder="4821, 7310" autocapitalize="off" autocorrect="off">
+    </div>
+    <label class="chk"><input type="checkbox" id="newPublic"> Публичный чат — виден всем</label>
+    <div id="newModeWrap" style="display:none">
+      <label for="newMode">Кто может писать</label>
+      <select id="newMode">
+        <option value="all">Все пользователи</option>
+        <option value="admins">Только админы</option>
+      </select>
+    </div>
+    <div class="row"><button id="newCancel">Отмена</button><button class="go" id="newGo">Создать</button></div>
+    <div class="row" style="margin-top:8px"><button class="go" id="botGo">💬 Спросить ИИ (MultiTool)</button></div>
+    <div class="hint" id="newErr"></div>
+  </div>
+</div>
+
+<!-- Пригласить -->
+<div class="modal" id="mInvite">
+  <div class="card">
+    <h2>Пригласить</h2>
+    <label for="invCode">Код</label>
+    <input id="invCode" placeholder="4821" inputmode="numeric">
+    <div class="row"><button id="invCancel">Отмена</button><button class="go" id="invGo">Добавить</button></div>
+    <div class="hint" id="invErr"></div>
+  </div>
+</div>
+
+<!-- Участники -->
+<div class="modal" id="mMembers">
+  <div class="card">
+    <h2>Участники</h2>
+    <div id="memList" style="max-height:50vh;overflow-y:auto"></div>
+    <div class="row"><button id="memInvite">Пригласить</button><button class="go" id="memClose">Закрыть</button></div>
+  </div>
+</div>
+
+<!-- Чаты MultiTool (синхронизация/удаление) -->
+<div class="modal" id="mMtChats">
+  <div class="card">
+    <h2>Чаты MultiTool</h2>
+    <div class="hint" style="margin:0 0 8px">Чаты на компьютере остаются. Удаление здесь только скрывает их в HomeChat — можно восстановить ниже. «Удалить навсегда» убирает чат из HomeChat без возврата. Синхронизация заново читает список с компьютера.</div>
+    <div id="mtChatsList" style="max-height:46vh;overflow-y:auto"></div>
+    <div class="row" style="flex-wrap:wrap">
+      <button id="mtSync" type="button">Синхронизировать</button>
+      <button id="mtRestoreAll" type="button">Восстановить всё</button>
+      <button id="mtPurgeAll" type="button" style="color:var(--bad)">Удалить навсегда всё</button>
+    </div>
+    <div class="row"><button class="go" id="mtClose" type="button">Закрыть</button></div>
+  </div>
+</div>
+
+<!-- Редактор статуса -->
+<div id="stEditor">
+  <div class="bar">
+    <button class="icobtn" id="stCancel">✕</button>
+    <h2>Новый статус</h2>
+  </div>
+  <div id="stPreview">
+    <div id="stPick">
+      <div class="big">＋</div>
+      <div>Нажмите, чтобы выбрать фото из галереи или снять на камеру</div>
+      <button type="button" id="stCamera" style="display:none">Снять на камеру</button>
+    </div>
+    <img id="stImg" alt="">
+    <div id="stCount">0/200</div>
+  </div>
+  <input type="file" id="stFile" accept="image/*" style="display:none">
+  <div id="stBottom">
+    <input id="stCap" placeholder="Подпись" maxlength="200">
+    <button id="stPublish">Опубликовать</button>
+  </div>
+</div>
+
+<!-- Съёмка с веб-камеры -->
+<div id="camModal">
+  <div class="box">
+    <div class="head">
+      <h2>Снимок с камеры</h2>
+      <button class="icobtn" id="camClose" type="button">✕</button>
+    </div>
+    <div class="stage">
+      <video id="camVideo" autoplay playsinline muted></video>
+    </div>
+    <div id="camErr"></div>
+    <div class="btns">
+      <button class="sec" id="camStop" type="button">Отмена</button>
+      <button id="camShot" type="button">Снять</button>
+    </div>
+  </div>
+</div>
+
+<!-- Просмотр статуса -->
+<div id="stView">
+  <div class="top">
+    <div class="ava sm" id="stAva">?</div>
+    <div style="flex:1">
+      <div class="nm" id="stName">—</div>
+      <div class="tm" id="stTime">—</div>
+    </div>
+    <button class="icobtn" id="stLike">❤ 0</button>
+    <button class="icobtn" id="stDel" style="display:none">Удалить</button>
+    <button class="icobtn" id="stClose">✕</button>
+  </div>
+  <div class="pic"><img id="stShowImg" alt=""></div>
+  <div class="cap" id="stCapText"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
