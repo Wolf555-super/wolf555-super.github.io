@@ -4,7 +4,7 @@
 
   var BASE = "";
   if (location.protocol === "file:") BASE = localStorage.getItem("hc.base") || "";
-  else if (/\.github\.io$/i.test(location.hostname)) BASE = "https://homechat-lev.loca.lt";
+  else if (/\.github\.io$/i.test(location.hostname)) BASE = "https://dressed-friday-voices-from.trycloudflare.com";
   function api(p) { return BASE + p; }
 
   var store = {
@@ -237,6 +237,7 @@
     loadInfo();
     askNotify();
     setInterval(loadStatuses, 30000);
+    setInterval(loadFriends, 30000);
   }
 
   function loadInfo() {
@@ -252,14 +253,36 @@
     }).catch(function () {});
   }
 
+  var pushInfo = { ok: false, count: 0, err: "", tried: false };
+
+  function setNotifMsg(t) {
+    var el = $("notifMsg");
+    if (el) el.textContent = t || "";
+  }
+
+  function pushErrText(err) {
+    if (!err) return "ошибка";
+    if (typeof err === "string") return err;
+    return err.message || err.err || "ошибка";
+  }
+
   function notifStateText() {
     try {
       if (!("Notification" in window)) {
         return "Этот браузер не умеет уведомления. На iPhone добавьте сайт на экран «Домой» (iOS 16.4+) и откройте его оттуда.";
       }
-      if (Notification.permission === "granted") return "Уведомления включены ✓";
       if (Notification.permission === "denied") return "Уведомления запрещены — разрешите их в настройках браузера для этого сайта.";
-      return "Уведомления не включены — нажмите «Включить уведомления».";
+      if (Notification.permission !== "granted") return "Уведомления не включены — нажмите «Включить уведомления».";
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        return "Уведомления включены ✓ · push этот браузер не поддерживает (уведомления только при открытой вкладке).";
+      }
+      if (pushInfo.ok) {
+        return "Уведомления включены ✓ · push активен" + (pushInfo.count > 0 ? " (устройств: " + pushInfo.count + ")" : "") + ".";
+      }
+      if (pushInfo.tried && pushInfo.err) {
+        return "Уведомления включены ✓ · push не подключён: " + pushInfo.err;
+      }
+      return "Уведомления включены ✓ · push ещё не подключён — нажмите «Включить уведомления».";
     } catch (e) { return ""; }
   }
 
@@ -280,11 +303,21 @@
   function initPush() {
     try {
       if (!me || !me.uid) return Promise.resolve(null);
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) return Promise.resolve(null);
-      if (!("Notification" in window) || Notification.permission !== "granted") return Promise.resolve(null);
+      if (!("Notification" in window) || Notification.permission !== "granted") {
+        refreshNotifUi();
+        return Promise.resolve(null);
+      }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        pushInfo.tried = true;
+        pushInfo.ok = false;
+        pushInfo.err = "браузер не поддерживает push";
+        refreshNotifUi();
+        return Promise.resolve(null);
+      }
+      pushInfo.tried = true;
       return navigator.serviceWorker.ready.then(function (reg) {
         return req("GET", "/api/push/key").then(function (r) {
-          if (!r || !r.ok || !r.key) return null;
+          if (!r || !r.ok || !r.key) throw new Error("сервер не дал ключ push");
           return reg.pushManager.getSubscription().then(function (sub) {
             if (sub) return sub;
             return reg.pushManager.subscribe({
@@ -293,12 +326,27 @@
             });
           });
         }).then(function (sub) {
-          if (!sub) return null;
+          if (!sub) throw new Error("нет подписки");
           return req("POST", "/api/push/subscribe",
                      { uid: me.uid, sub: JSON.parse(JSON.stringify(sub)) });
+        }).then(function (res) {
+          pushInfo.ok = true;
+          pushInfo.err = "";
+          pushInfo.count = (res && res.count) || 0;
+          refreshNotifUi();
+          return res;
         });
-      }).catch(function () { return null; });
+      }).catch(function (err) {
+        pushInfo.ok = false;
+        pushInfo.err = pushErrText(err);
+        refreshNotifUi();
+        return null;
+      });
     } catch (e) {
+      pushInfo.tried = true;
+      pushInfo.ok = false;
+      pushInfo.err = pushErrText(e);
+      refreshNotifUi();
       return Promise.resolve(null);
     }
   }
@@ -566,15 +614,32 @@
     return (c.admins || []).indexOf(me.uid) >= 0;
   }
 
+  function agoText(ts) {
+    if (!ts) return "";
+    var d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (d < 60) return "только что";
+    if (d < 3600) return Math.floor(d / 60) + " мин назад";
+    if (d < 86400) return Math.floor(d / 3600) + " ч назад";
+    return Math.floor(d / 86400) + " дн назад";
+  }
+  function presenceText(u) {
+    if (!u) return "";
+    if (u.online) return "в сети";
+    if (u.last_seen) return "был(а) " + agoText(u.last_seen);
+    return "не в сети";
+  }
   function chatSubText(c) {
     if (!c) return "";
     if (c.bot) return "ИИ-помощник";
-    if (c.peer) return "личный чат";
+    if (c.peer) return presenceText(c.peer);
     if (c.public) {
       return "публичный чат" + (c.post_mode === "admins"
         ? " · пишут только админы" : " · могут писать все");
     }
-    return ((c.members ? c.members.length : 1) + " участн.");
+    var ms = c.members || [];
+    var on = 0;
+    for (var i = 0; i < ms.length; i++) if (ms[i].online) on++;
+    return ms.length + " участн." + (on > 0 ? " · " + on + " в сети" : "");
   }
 
   function paintChatHeader(c) {
@@ -699,6 +764,7 @@
     $("log").innerHTML = "";
     applyBg(c.id);
     $("replyBar").style.display = "none";
+    updateJump();
     state.pollTok++;
     pollMsgs(0, state.gen, state.pollTok);
   }
@@ -718,6 +784,7 @@
           addMsg(m);
         });
         if (stick) scrollBottom();
+        updateJump();
         markRead();
       }
       setTimeout(function () { pollMsgs(state.lastId, gen, tok); }, 250);
@@ -742,6 +809,26 @@
     return l.scrollHeight - l.scrollTop - l.clientHeight < 150;
   }
   function scrollBottom() { var l = $("log"); l.scrollTop = l.scrollHeight; }
+  function updateJump() {
+    var b = $("jumpBottom");
+    if (!b) return;
+    var l = $("log");
+    var vc = $("v-chat");
+    var far = l.scrollHeight - l.scrollTop - l.clientHeight > 80;
+    var on = !!(state.chat && vc && vc.classList.contains("on") && far);
+    b.classList.toggle("on", on);
+    if (on) {
+      var off = $("composer") ? $("composer").offsetHeight + 12 : 74;
+      var rb = $("replyBar");
+      if (rb && getComputedStyle(rb).display !== "none") off += rb.offsetHeight;
+      var bb = $("botBar");
+      if (bb && bb.classList.contains("on")) off += bb.offsetHeight;
+      b.style.bottom = off + "px";
+    }
+  }
+  $("jumpBottom").onclick = function () { scrollBottom(); updateJump(); };
+  $("log").addEventListener("scroll", updateJump);
+  window.addEventListener("resize", updateJump);
   function markRead() {
     if (!state.chat || !state.lastId) return;
     req("POST", "/api/read", { uid: me.uid, chat: state.chat.id, id: state.lastId })
@@ -1006,6 +1093,7 @@
       }
       if (r.id > state.lastId) state.lastId = r.id;
       scrollBottom();
+      updateJump();
       markRead();
     }).catch(function (e) {
       state.busy = false;
@@ -1072,6 +1160,8 @@
     show("attachSheet", true);
   };
   $("atClose").onclick = function () { show("attachSheet", false); };
+  $("atCamPhoto").onclick = function () { show("attachSheet", false); openCamera("photo", "chat"); };
+  $("atCamVideo").onclick = function () { show("attachSheet", false); openCamera("video", "chat"); };
   $("atPhoto").onclick = function () {
     show("attachSheet", false);
     $("filePhoto").click();
@@ -1152,6 +1242,28 @@
     };
     reader.onerror = function () { state.busy = false; alert("Файл не читается"); };
     reader.readAsDataURL(file);
+  }
+
+  function uploadMediaData(dataUrl, kind, name) {
+    if (!state.chat || state.busy || !canPostInChat(state.chat)) return;
+    state.busy = true;
+    var chatId = state.chat.id;
+    var mediaCid = makeClientId();
+    req("POST", "/api/media", { uid: me.uid, kind: kind, data: dataUrl, name: name || "файл" }, 180000)
+      .then(function (r) {
+        return retryPost("/api/message",
+          { uid: me.uid, chat: chatId, text: "", cid: mediaCid,
+            media: r.file, kind: kind, fname: r.name || name || "файл" }, 60000, 3);
+      })
+      .then(function () {
+        state.busy = false;
+        if (state.chat && state.chat.id === chatId) pokeChat();
+        else pollChats(0);
+      })
+      .catch(function (err) {
+        state.busy = false;
+        alert(errText(err, "Не удалось отправить файл — попробуйте ещё раз"));
+      });
   }
 
   // ---------- опрос
@@ -1729,9 +1841,10 @@
     list.forEach(function (f) {
       var el = document.createElement("div");
       el.className = "fr";
+      var fst = presenceText(f);
       el.innerHTML = avatarHtml(f.name) +
         '<div class="body"><div class="nm">' + esc(f.name) + "</div>" +
-        '<div class="cd">' + esc(f.code) + "</div></div>" +
+        '<div class="cd">' + esc(f.code) + (fst ? " · " + esc(fst) : "") + "</div></div>" +
         '<button class="del">Убрать</button>';
       el.querySelector(".body").onclick = function () { openDirect(f); };
       el.querySelector(".del").onclick = function (ev) {
@@ -1847,8 +1960,16 @@
       var el = document.createElement("div");
       el.className = "st";
       var cls = seen[s.id] ? "ring seen" : "ring";
-      el.innerHTML = '<div class="' + cls + '"><div class="thumb" style="background-image:url(' +
-        "'" + absUrl(s.url) + "'" + ')"></div></div>' +
+      var th = "";
+      if (s.kind === "video") {
+        th = '<div class="thumb" style="background:none;font-size:22px">▶</div>';
+      } else if (s.kind === "text" || !s.url) {
+        th = '<div class="thumb" style="background:none;font-size:18px">Aa</div>';
+      } else {
+        th = '<div class="thumb" style="background-image:url(' +
+          "'" + absUrl(s.url) + "'" + ')"></div>';
+      }
+      el.innerHTML = '<div class="' + cls + '">' + th + '</div>' +
         '<div class="nm">' + esc(s.mine ? "Вы" : s.name) + "</div>";
       el.onclick = function () {
         seen[s.id] = 1;
@@ -1863,8 +1984,19 @@
   var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var camStream = null;
+  var camMode = "photo";
+  var camTarget = "status";
+  var camRecorder = null;
+  var camChunks = [];
+  var camCancel = false;
 
   function stopCamera() {
+    if (camRecorder) {
+      camCancel = true;
+      try { if (camRecorder.state !== "inactive") camRecorder.stop(); } catch (e) {}
+      camRecorder = null;
+    }
+    camChunks = [];
     if (camStream) {
       try {
         camStream.getTracks().forEach(function (t) { t.stop(); });
@@ -1876,6 +2008,8 @@
       try { v.pause(); } catch (e) {}
       v.srcObject = null;
     }
+    var rb = $("camRec");
+    if (rb) { rb.classList.remove("rec"); rb.textContent = "● Записать"; }
     show("camModal", false);
     var er = $("camErr");
     if (er) { er.textContent = ""; er.classList.remove("on"); }
@@ -1887,16 +2021,21 @@
     er.classList.add("on");
   }
 
-  function openCamera() {
+  function openCamera(mode, target) {
+    camMode = mode || "photo";
+    camTarget = target || "status";
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       alert("Камера в браузере доступна только по HTTPS или на localhost. Откройте https://homechat-lev.loca.lt");
       return;
     }
     stopCamera();
     show("camModal", true);
+    $("camTitle").textContent = camMode === "video" ? "Запись видео с камеры" : "Снимок с камеры";
+    $("camShot").style.display = camMode === "video" ? "none" : "inline-block";
+    $("camRec").style.display = camMode === "video" ? "inline-block" : "none";
     navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
-      audio: false
+      audio: camMode === "video"
     }).then(function (stream) {
       camStream = stream;
       var v = $("camVideo");
@@ -1942,23 +2081,105 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     var dataUrl = compressImage(cv, 900, 0.72, 600 * 1024);
     if (!dataUrl) { camError("Не удалось сделать снимок"); return; }
-    state.stData = dataUrl;
-    state.stCid = null;
-    $("stImg").src = dataUrl;
-    $("stImg").style.display = "block";
-    $("stPick").style.display = "none";
-    stopCamera();
+    processImageData(dataUrl);
   };
+  $("camRec").onclick = function () {
+    var rb = $("camRec");
+    if (camRecorder && camRecorder.state === "recording") {
+      camCancel = false;
+      try { camRecorder.stop(); } catch (e) { camRecorder = null; }
+      rb.classList.remove("rec");
+      rb.textContent = "● Записать";
+      return;
+    }
+    if (!window.MediaRecorder || !camStream) {
+      camError("Запись видео не поддерживается этим браузером");
+      return;
+    }
+    var types = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+    var mt = "";
+    for (var i = 0; i < types.length; i++) {
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) { mt = types[i]; break; }
+    }
+    var rec = null;
+    try {
+      rec = mt ? new MediaRecorder(camStream, { mimeType: mt }) : new MediaRecorder(camStream);
+    } catch (e) {
+      camError("Не удалось начать запись");
+      return;
+    }
+    camRecorder = rec;
+    camChunks = [];
+    camCancel = false;
+    rec.ondataavailable = function (e) { if (e.data && e.data.size > 0) camChunks.push(e.data); };
+    rec.onstop = function () {
+      var chunks = camChunks;
+      camChunks = [];
+      if (camRecorder === rec) camRecorder = null;
+      if (camCancel) return;
+      var mime = rec.mimeType || mt || "video/webm";
+      var blob = new Blob(chunks, { type: mime });
+      if (!blob.size) { camError("Запись пустая"); return; }
+      if (blob.size > 6 * 1024 * 1024) { camError("Видео больше 6 МБ — запишите короче"); return; }
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var durl = ev.target.result;
+        if (camTarget === "chat") {
+          stopCamera();
+          uploadMediaData(durl, "video", mime.indexOf("mp4") >= 0 ? "video.mp4" : "video.webm");
+        } else {
+          processVideoData(durl);
+        }
+      };
+      reader.onerror = function () { camError("Не удалось прочитать запись"); };
+      reader.readAsDataURL(blob);
+    };
+    rec.start();
+    rb.classList.add("rec");
+    rb.textContent = "■ Стоп";
+  };
+
+  function processImageData(dataUrl) {
+    stopCamera();
+    if (camTarget === "chat") {
+      uploadMediaData(dataUrl, "image", "photo.jpg");
+    } else {
+      state.stData = dataUrl;
+      state.stKind = "image";
+      state.stCid = null;
+      $("stVid").style.display = "none";
+      $("stVid").removeAttribute("src");
+      $("stImg").src = dataUrl;
+      $("stImg").style.display = "block";
+      $("stPick").style.display = "none";
+    }
+  }
+
+  function processVideoData(dataUrl) {
+    stopCamera();
+    state.stData = dataUrl;
+    state.stKind = "video";
+    state.stCid = null;
+    $("stImg").style.display = "none";
+    $("stImg").removeAttribute("src");
+    $("stVid").src = dataUrl;
+    $("stVid").style.display = "block";
+    $("stPick").style.display = "none";
+  }
   window.addEventListener("pagehide", stopCamera);
 
   function openStatusEditor() {
     stopCamera();
     state.stData = null;
+    state.stKind = "image";
     state.stCid = null;
     $("stImg").style.display = "none";
-    $("stImg").src = "";
+    $("stImg").removeAttribute("src");
+    $("stVid").style.display = "none";
+    $("stVid").removeAttribute("src");
     $("stPick").style.display = "flex";
     $("stCamera").style.display = isIOS ? "none" : "inline-block";
+    $("stVideoCam").style.display = isIOS ? "none" : "inline-block";
     $("stCap").value = "";
     $("stCount").textContent = "0/200";
     show("stEditor", true);
@@ -1967,7 +2188,25 @@
   $("stPick").onclick = function () { $("stFile").click(); };
   $("stCamera").onclick = function (ev) {
     ev.stopPropagation();
-    openCamera();
+    openCamera("photo", "status");
+  };
+  $("stVideoCam").onclick = function (ev) {
+    ev.stopPropagation();
+    openCamera("video", "status");
+  };
+  $("stVideoPick").onclick = function (ev) {
+    ev.stopPropagation();
+    $("stFileVid").click();
+  };
+  $("stFileVid").onchange = function () {
+    var f = this.files && this.files[0];
+    this.value = "";
+    if (!f) return;
+    if (f.size > 2500000) { alert("Видео больше 2,5 МБ — выберите короче"); return; }
+    var reader = new FileReader();
+    reader.onload = function (e) { processVideoData(e.target.result); };
+    reader.onerror = function () { alert("Файл не читается"); };
+    reader.readAsDataURL(f);
   };
   $("stFile").onchange = function () {
     var f = this.files && this.files[0];
@@ -1980,7 +2219,10 @@
         var dataUrl = compressImage(img, 900, 0.72, 600 * 1024);
         if (!dataUrl) { alert("Фото не читается"); return; }
         state.stData = dataUrl;
+        state.stKind = "image";
         state.stCid = null;
+        $("stVid").style.display = "none";
+        $("stVid").removeAttribute("src");
         $("stImg").src = state.stData;
         $("stImg").style.display = "block";
         $("stPick").style.display = "none";
@@ -1997,13 +2239,14 @@
     $("stCount").textContent = this.value.length + "/200";
   });
   $("stPublish").onclick = function () {
-    if (!state.stData) { alert("Сначала выберите фото"); return; }
+    var cap = $("stCap").value.trim();
+    if (!state.stData && !cap) { alert("Выберите фото/видео или напишите подпись"); return; }
     if (state.busy) return;
     state.busy = true;
     $("stPublish").disabled = true;
     if (!state.stCid) state.stCid = makeClientId();
     retryPost("/api/status",
-        { uid: me.uid, image: state.stData, caption: $("stCap").value, cid: state.stCid },
+        { uid: me.uid, image: state.stData || "", caption: cap, cid: state.stCid },
         180000, 3)
       .then(function () {
         state.busy = false;
@@ -2027,7 +2270,26 @@
     $("stName").textContent = s.name;
     var hoursLeft = Math.max(0, Math.round((s.left || 0) / 3600));
     $("stTime").textContent = day(s.ts) + " · исчезнет через " + hoursLeft + " ч";
-    $("stShowImg").src = absUrl(s.url);
+    var sv = $("stShowVid");
+    if (s.kind === "video" && s.url) {
+      $("stShowImg").style.display = "none";
+      $("stShowImg").removeAttribute("src");
+      sv.src = absUrl(s.url);
+      sv.style.display = "block";
+      try { var pp = sv.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) {}
+    } else if (s.url && s.kind !== "text") {
+      try { sv.pause(); } catch (e) {}
+      sv.style.display = "none";
+      sv.removeAttribute("src");
+      $("stShowImg").style.display = "block";
+      $("stShowImg").src = absUrl(s.url);
+    } else {
+      try { sv.pause(); } catch (e) {}
+      sv.style.display = "none";
+      sv.removeAttribute("src");
+      $("stShowImg").style.display = "none";
+      $("stShowImg").removeAttribute("src");
+    }
     $("stCapText").textContent = s.caption || "";
     $("stDel").style.display = s.mine ? "flex" : "none";
     $("stLike").textContent = "❤ " + (s.likes || 0);
@@ -2047,7 +2309,11 @@
     clearTimeout(stTimer);
     stTimer = setTimeout(function () { show("stView", false); }, 7000);
   }
-  $("stClose").onclick = function () { clearTimeout(stTimer); show("stView", false); };
+  $("stClose").onclick = function () {
+    clearTimeout(stTimer);
+    try { $("stShowVid").pause(); } catch (e) {}
+    show("stView", false);
+  };
   $("stDel").onclick = function () {
     var s = state.stViewItem;
     if (!s) return;
@@ -2075,28 +2341,61 @@
         " · пользователей: " + r.users + " · чатов: " + r.chats;
     }).catch(function () {});
     refreshNotifUi();
+    if ("Notification" in window && Notification.permission === "granted") initPush();
     show("v-settings", true);
   }
   $("btnSettings").onclick = openSettings;
-  $("notifOn").onclick = function () { askNotify(); refreshNotifUi(); };
+  $("notifOn").onclick = function () {
+    setNotifMsg("Запрашиваю разрешение...");
+    if ("Notification" in window && Notification.permission === "granted") {
+      initPush().then(function () {
+        if (pushInfo.ok) setNotifMsg("Push-подписка сохранена на сервере (устройств: " + pushInfo.count + ").");
+        else setNotifMsg("Push не подключён: " + (pushInfo.err || "не удалось подписаться"));
+      });
+    } else {
+      askNotify();
+      refreshNotifUi();
+    }
+  };
   $("notifTest").onclick = function () {
     try {
-      if ("Notification" in window && Notification.permission === "granted") {
-        var localTest = function () {
-          notifyMsg({ id: "test", title: "HomeChat", last: { from: "Проверка", text: "Уведомления работают" } });
-        };
-        initPush().then(function () {
-          return req("POST", "/api/push/test", { uid: me.uid });
-        }).then(function (r) {
-          if (!r || !r.sent) localTest();
-        }).catch(localTest);
-      } else if ("Notification" in window && Notification.permission === "denied") {
-        alert("Уведомления запрещены в настройках браузера для этого сайта");
-      } else {
-        askNotify();
-        alert("Сначала нажмите «Включить уведомления» и разрешите их");
+      if (!("Notification" in window)) {
+        setNotifMsg("Браузер не поддерживает уведомления");
+        return;
       }
-    } catch (e) {}
+      if (Notification.permission === "denied") {
+        setNotifMsg("Уведомления запрещены в настройках браузера для этого сайта");
+        return;
+      }
+      if (Notification.permission !== "granted") {
+        askNotify();
+        setNotifMsg("Сначала нажмите «Включить уведомления» и разрешите их");
+        return;
+      }
+      setNotifMsg("Отправляю тестовое уведомление...");
+      var localTest = function () {
+        notifyMsg({ id: "test", title: "HomeChat", last: { from: "Проверка", text: "Уведомления работают" } });
+      };
+      initPush().then(function () {
+        return req("POST", "/api/push/test", { uid: me.uid }).then(function (r) {
+          var sent = (r && r.sent) || 0;
+          if (sent > 0) {
+            setNotifMsg("Push отправлен на устройств: " + sent + ". Если уведомление не появилось — проверьте разрешения браузера и системы.");
+          } else if (pushInfo.ok) {
+            localTest();
+            setNotifMsg("Push-подписка есть, но сервер не смог отправить push — показано локальное уведомление.");
+          } else {
+            localTest();
+            setNotifMsg("Push не подключён (" + (pushInfo.err || "нет подписки") + ") — показано локальное уведомление.");
+          }
+        });
+      }).catch(function (e) {
+        localTest();
+        setNotifMsg("Не удалось проверить push: " + pushErrText(e) + ". Показано локальное уведомление.");
+      });
+    } catch (e) {
+      setNotifMsg("Ошибка: " + pushErrText(e));
+    }
   };
   $("setShowBot").onclick = function () {
     req("POST", "/api/bot/show", { uid: me.uid }).then(function () {
@@ -2217,7 +2516,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js?v=8").catch(function () {});
+      navigator.serviceWorker.register("sw.js?v=10").catch(function () {});
     });
     navigator.serviceWorker.addEventListener("message", function (ev) {
       var d = ev.data || {};
