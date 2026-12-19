@@ -1,4 +1,4 @@
-var CACHE = "homechat-shell-v10";
+var CACHE = "homechat-shell-v11";
 var SHELL = "/homechat/index.html";
 var PRECACHE = ["/homechat/index.html", "/homechat/style.css", "/homechat/app.js"];
 

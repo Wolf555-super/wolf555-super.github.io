@@ -250,6 +250,9 @@
       if ($("setRegLink")) $("setRegLink").textContent = (state.regLink || "").replace(/^https?:\/\//, "");
       if ($("setPub") && pub) $("setPub").value = pub;
       if (r.version) state.version = r.version;
+      state.forum = r.forum || "";
+      var fb = document.getElementById("btnForum");
+      if (fb && state.forum) fb.href = state.forum;
     }).catch(function () {});
   }
 
@@ -2516,7 +2519,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js?v=10").catch(function () {});
+      navigator.serviceWorker.register("sw.js?v=11").catch(function () {});
     });
     navigator.serviceWorker.addEventListener("message", function (ev) {
       var d = ev.data || {};
